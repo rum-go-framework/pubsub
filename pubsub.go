@@ -14,7 +14,8 @@ type Bus[T any] interface {
 	// Publish fails with ErrClosed once the bus is closed.
 	Publish(ctx context.Context, topic string, msg T) error
 	// Subscribe returns a channel that is closed when ctx is done or the bus
-	// is closed. Only messages published after Subscribe returns are seen.
+	// is closed. If ctx is already done it may return an error or a closed
+	// channel. Only messages published after Subscribe returns are seen.
 	Subscribe(ctx context.Context, topic string) (<-chan T, error)
 }
 

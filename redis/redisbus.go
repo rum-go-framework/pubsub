@@ -1,5 +1,9 @@
 // Package redisbus is a pubsub.Bus over Redis Pub/Sub, so several backend
 // replicas can share events through the Redis the app already runs.
+//
+// Delivery is at-most-once. A Redis outage is silent: go-redis reconnects and
+// resubscribes, subscriber channels stay open, and messages published during
+// the outage are lost without any signal to subscribers.
 package redisbus
 
 import (
@@ -57,6 +61,11 @@ type Bus[T any] struct {
 
 	ctx    context.Context // cancelled by Close, stops every subscriber
 	cancel context.CancelFunc
+
+	// mu makes the closed check and wg.Add atomic with Close, so no pump can
+	// start after Close began waiting.
+	mu     sync.Mutex
+	closed bool
 	wg     sync.WaitGroup
 }
 
@@ -75,10 +84,16 @@ func New[T any](client *redis.Client, opts ...Option[T]) *Bus[T] {
 	return &Bus[T]{client: client, cfg: cfg, ctx: ctx, cancel: cancel}
 }
 
+func (b *Bus[T]) isClosed() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.closed
+}
+
 func (b *Bus[T]) channel(topic string) string { return b.cfg.prefix + topic }
 
 func (b *Bus[T]) Publish(ctx context.Context, topic string, msg T) error {
-	if b.ctx.Err() != nil {
+	if b.isClosed() {
 		return pubsub.ErrClosed
 	}
 	payload, err := b.cfg.codec.Marshal(msg)
@@ -89,7 +104,7 @@ func (b *Bus[T]) Publish(ctx context.Context, topic string, msg T) error {
 }
 
 func (b *Bus[T]) Subscribe(ctx context.Context, topic string) (<-chan T, error) {
-	if b.ctx.Err() != nil {
+	if b.isClosed() {
 		return nil, pubsub.ErrClosed
 	}
 	ps := b.client.Subscribe(ctx, b.channel(topic))
@@ -100,8 +115,16 @@ func (b *Bus[T]) Subscribe(ctx context.Context, topic string) (<-chan T, error) 
 		return nil, err
 	}
 
-	out := make(chan T, b.cfg.buffer)
+	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		ps.Close()
+		return nil, pubsub.ErrClosed
+	}
 	b.wg.Add(1)
+	b.mu.Unlock()
+
+	out := make(chan T, b.cfg.buffer)
 	go b.pump(ctx, topic, ps, out)
 	return out, nil
 }
@@ -143,6 +166,9 @@ func (b *Bus[T]) Dropped() uint64 { return b.dropped.Load() }
 // Close stops all subscribers and waits for them to finish. It does not
 // close the Redis client. It is idempotent and always returns nil.
 func (b *Bus[T]) Close() error {
+	b.mu.Lock()
+	b.closed = true
+	b.mu.Unlock()
 	b.cancel()
 	b.wg.Wait()
 	return nil

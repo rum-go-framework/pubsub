@@ -3,6 +3,7 @@ package redisbus_test
 import (
 	"context"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -78,5 +79,23 @@ func TestUndecodableMessageSkipped(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no message after undecodable one")
+	}
+}
+
+func TestSubscribeRacingClose(t *testing.T) {
+	c := client(t)
+	for range 20 {
+		b := redisbus.New(c, redisbus.WithPrefix[int]("race:"))
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, _ = b.Subscribe(t.Context(), "t")
+			}()
+		}
+		b.Close()
+		wg.Wait()
+		b.Close() // no pump may outlive the first Close
 	}
 }

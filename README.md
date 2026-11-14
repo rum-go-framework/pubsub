@@ -22,6 +22,8 @@ Semantics (same for every backend, checked by `pubsubtest.Run`):
   the new message; it never blocks `Publish` or other subscribers. Drops are logged
   (`WithLogger`) and counted (`Dropped()`).
 - `Publish`/`Subscribe` after `Close` return `pubsub.ErrClosed`.
+- Redis is at-most-once and an outage is silent: go-redis reconnects and resubscribes, channels stay
+  open, and messages published meanwhile are lost with no signal to subscribers.
 - Redis: undecodable payloads are logged and skipped. `WithPrefix` namespaces channels,
   `WithCodec` replaces JSON. The caller owns the `*redis.Client`.
 
