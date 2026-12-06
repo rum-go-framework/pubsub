@@ -49,7 +49,14 @@ func WithPrefix[T any](p string) Option[T] { return func(c *config[T]) { c.prefi
 // WithBuffer sets the per-subscriber channel capacity (minimum 1).
 func WithBuffer[T any](n int) Option[T] { return func(c *config[T]) { c.buffer = max(n, 1) } }
 
-func WithLogger[T any](l *slog.Logger) Option[T] { return func(c *config[T]) { c.logger = l } }
+// A nil logger is ignored.
+func WithLogger[T any](l *slog.Logger) Option[T] {
+	return func(c *config[T]) {
+		if l != nil {
+			c.logger = l
+		}
+	}
+}
 
 func WithCodec[T any](codec Codec[T]) Option[T] { return func(c *config[T]) { c.codec = codec } }
 

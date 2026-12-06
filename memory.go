@@ -35,7 +35,14 @@ type MemoryOpt func(*MemoryConfig)
 func WithBuffer(n int) MemoryOpt { return func(c *MemoryConfig) { c.Buffer = max(n, 1) } }
 
 // WithLogger makes the bus report dropped messages.
-func WithLogger(l *slog.Logger) MemoryOpt { return func(c *MemoryConfig) { c.Logger = l } }
+// A nil logger is ignored.
+func WithLogger(l *slog.Logger) MemoryOpt {
+	return func(c *MemoryConfig) {
+		if l != nil {
+			c.Logger = l
+		}
+	}
+}
 
 func NewMemory[T any](opts ...MemoryOpt) *Memory[T] {
 	cfg := MemoryConfig{Buffer: DefaultBuffer, Logger: slog.New(slog.DiscardHandler)}
@@ -73,6 +80,10 @@ func (m *Memory[T]) Subscribe(ctx context.Context, topic string) (<-chan T, erro
 	if m.closed {
 		m.mu.Unlock()
 		return nil, ErrClosed
+	}
+	if err := ctx.Err(); err != nil { // after the closed check so ErrClosed wins
+		m.mu.Unlock()
+		return nil, err
 	}
 	if m.subs[topic] == nil {
 		m.subs[topic] = make(map[*subscriber[T]]struct{})

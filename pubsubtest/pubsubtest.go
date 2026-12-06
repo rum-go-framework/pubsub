@@ -2,6 +2,8 @@
 package pubsubtest
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"runtime"
 	"testing"
@@ -52,17 +54,34 @@ func Run(t *testing.T, newBus func(t *testing.T, buffer int) Backend) {
 		_ = subscribe(t, b, ctx, "t") // never read
 		fast := subscribe(t, b, ctx, "t")
 
-		done := make(chan struct{})
+		// The worker must not touch t: it reports through a buffered channel
+		// so the test goroutine fails the test, even after a timeout.
+		result := make(chan error, 1)
 		go func() {
-			defer close(done)
 			for range 50 {
-				publish(t, b, "t", "x")
-				recv(t, fast)
+				if err := b.Publish(ctx, "t", "x"); err != nil {
+					result <- err
+					return
+				}
+				select {
+				case m, ok := <-fast:
+					if !ok || m != "x" {
+						result <- fmt.Errorf("fast subscriber got %q, open=%t; want \"x\"", m, ok)
+						return
+					}
+				case <-time.After(5 * time.Second):
+					result <- errors.New("timed out waiting for message")
+					return
+				}
 			}
+			result <- nil
 		}()
 		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
+		case err := <-result:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(10 * time.Second):
 			t.Fatal("publisher blocked by slow subscriber")
 		}
 	})

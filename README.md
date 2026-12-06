@@ -68,9 +68,9 @@ Keep the concrete bus at the application boundary to call `Close() error` during
 
 ## In-memory backend
 
-`pubsub.NewMemory[T](opts ...pubsub.MemoryOpt) *pubsub.Memory[T]` constructs a bus. Use the constructor to initialize it. `pubsub.WithBuffer(n)` sets the output capacity to at least 1, and `pubsub.WithLogger(logger)` enables drop warnings. A `pubsub.MemoryOpt` is a `func(*pubsub.MemoryConfig)` with access to `Buffer` and `Logger`.
+`pubsub.NewMemory[T](opts ...pubsub.MemoryOpt) *pubsub.Memory[T]` constructs a bus. Use the constructor to initialize it. `pubsub.WithBuffer(n)` sets the output capacity to at least 1, and `pubsub.WithLogger(logger)` enables drop warnings (a nil logger is ignored). A `pubsub.MemoryOpt` is a `func(*pubsub.MemoryConfig)` with access to `Buffer` and `Logger`.
 
-`Publish` ignores its context and sends Go values directly. Subscribers can share the underlying data of pointers, maps, or slices. `Subscribe` handles context cancellation asynchronously, and cancelling a context is the way to unsubscribe without closing the bus. An already-canceled context can yield a channel that is still closing.
+`Publish` ignores its context and sends Go values directly. Subscribers can share the underlying data of pointers, maps, or slices. `Subscribe` handles context cancellation asynchronously, and cancelling a context is the way to unsubscribe without closing the bus. `pubsub.Memory` returns the context error when the context is already canceled.
 
 ## Redis backend
 
@@ -80,7 +80,7 @@ Import `github.com/rum-go-framework/pubsub/redis` as `redisbus`. Call `redisbus.
 | --- | --- |
 | `redisbus.WithPrefix[T](p)` | Defaults to `""`. The Redis channel is `p + topic`, so include any separator in the prefix, for example `"jobs:"`. Use the same prefix on replicas that should share events. |
 | `redisbus.WithBuffer[T](n)` | Defaults to `pubsub.DefaultBuffer`. Sets the output capacity to at least 1. |
-| `redisbus.WithLogger[T](logger)` | Defaults to a discard logger. Logs output-buffer drops and decoding failures. |
+| `redisbus.WithLogger[T](logger)` | Defaults to a discard logger; a nil logger is ignored. Logs output-buffer drops and decoding failures. |
 | `redisbus.WithCodec[T](codec)` | Defaults to `redisbus.JSONCodec[T]()`. A custom `redisbus.Codec[T]` needs both `Marshal func(T) ([]byte, error)` and `Unmarshal func([]byte) (T, error)`. Use compatible codecs across replicas and make custom codec functions safe for concurrent calls. |
 
 Check `Publish` for encoding and Redis command errors, and `Subscribe` for Redis subscription setup errors. Subscribe waits for the initial Redis reply before returning. During a connection interruption, go-redis can reconnect and resubscribe without closing the output channel or notifying the subscriber. Delivery is at most once. `Dropped()` excludes messages lost during disconnects, messages dropped inside go-redis, and undecodable payloads, which the bus skips.

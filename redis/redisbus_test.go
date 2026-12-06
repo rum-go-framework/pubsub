@@ -59,7 +59,7 @@ func TestTwoReplicasSeeEachOther(t *testing.T) {
 
 func TestUndecodableMessageSkipped(t *testing.T) {
 	c := client(t)
-	b := redisbus.New(c, redisbus.WithPrefix[int]("bad:"))
+	b := redisbus.New(c, redisbus.WithPrefix[int]("bad:"), redisbus.WithLogger[int](nil)) // nil logger must not panic on the skip warning
 	defer b.Close()
 
 	ch, err := b.Subscribe(context.Background(), "t")
